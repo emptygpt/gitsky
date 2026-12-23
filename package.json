@@ -1,0 +1,13 @@
+{
+  "name": "gitsky",
+  "version": "1.0.0",
+  "description": "Turn any git repository into a star map. Every file is a star; files that change together form constellations.",
+  "type": "module",
+  "bin": { "gitsky": "bin/gitsky.js" },
+  "exports": "./src/index.js",
+  "files": ["bin", "src"],
+  "engines": { "node": ">=18.3" },
+  "scripts": { "test": "node --test" },
+  "keywords": ["git", "visualization", "star-map", "constellation", "svg", "readme", "code-coupling", "generative-art", "cli"],
+  "license": "MIT"
+}

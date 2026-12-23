@@ -1,0 +1,44 @@
+name: gitsky star map
+description: Draw your repository as a star map and keep it fresh in your README.
+branding: { icon: star, color: blue }
+inputs:
+  branch:
+    description: Branch that holds the generated files. It is replaced on every run.
+    default: gitsky
+  name:
+    description: Title on the map.
+    default: ${{ github.repository }}
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION: ${{ github.action_path }}
+        BRANCH: ${{ inputs.branch }}
+        TITLE: ${{ inputs.name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      run: |
+        set -euo pipefail
+        if [ "$BRANCH" = "$DEFAULT_BRANCH" ] || [ "$BRANCH" = "${GITHUB_REF_NAME:-}" ]; then
+          echo "::error::gitsky replaces its output branch, so it cannot be the branch your code is on."; exit 1
+        fi
+        if [ "$(git rev-parse --is-shallow-repository)" = true ]; then git fetch --quiet --unshallow; fi
+        # Never replace a branch that something else made.
+        if [ -n "$(git ls-remote origin "refs/heads/$BRANCH")" ]; then
+          git fetch --quiet origin "refs/heads/$BRANCH"
+          if [ "$(git log -1 --format=%s FETCH_HEAD)" != 'Update star map' ]; then
+            echo "::error::The branch $BRANCH was not made by gitsky, so it will not be replaced. Choose another name."; exit 1
+          fi
+        fi
+        out="$(mktemp -d)"
+        node "$ACTION/bin/gitsky.js" . --out "$out" --name "$TITLE"
+        # Build the commit without touching the checked-out files.
+        export GIT_INDEX_FILE="$(mktemp -u)"
+        for f in sky-night.svg sky-day.svg sky.html; do
+          git update-index --add --cacheinfo "100644,$(git hash-object --no-filters -w "$out/$f"),$f"
+        done
+        if git rev-parse --quiet --verify FETCH_HEAD >/dev/null && [ "$(git write-tree)" = "$(git rev-parse 'FETCH_HEAD^{tree}')" ]; then echo "The map has not changed."; exit 0; fi
+        commit="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit-tree "$(git write-tree)" -m 'Update star map')"
+        if ! git push --quiet --force origin "$commit:refs/heads/$BRANCH"; then
+          echo "::error::Could not write the branch $BRANCH. The workflow needs 'permissions: contents: write', no branch rule may block force pushes to it, and no branch may be named $BRANCH/something. If two runs met, run it again."; exit 1
+        fi

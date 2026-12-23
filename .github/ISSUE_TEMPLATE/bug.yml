@@ -1,0 +1,15 @@
+name: Something went wrong
+description: A crash, a wrong map or a wrong hint
+body:
+  - type: input
+    attributes: { label: The command you ran, placeholder: "npx github:emptygpt/gitsky owner/repo" }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What it printed, render: text }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What you expected }
+  - type: input
+    attributes: { label: Operating system and Node version, placeholder: "macOS 26, Node 22" }
+  - type: input
+    attributes: { label: Repository, description: A link if it is public. Otherwise roughly how many files and commits. }
