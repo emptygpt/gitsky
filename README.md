@@ -192,6 +192,7 @@ Good to know:
 - Renames in remote repositories are followed only when the content did not change. Run gitsky inside a full clone to follow edited renames too.
 - Merge commits are not counted, so the total is lower than on GitHub. When another repository was merged in, its files keep their own history.
 - History follows renames across branches. In nine large projects, 0 to 3% of file changes could not be matched to a file of today that they belong to.
+- History follows renames, across branches too. Checked on nine open-source projects, 0 to 3% of file changes were not credited to the file they belong to today.
 - A few impossible dates, such as 1970, are moved to the edge of the real history.
 - Lockfiles, minified files and vendored folders are left out.
 - `sky.html` contains your file paths and commit dates, but no code, messages or author names. Keep that in mind before sharing the map of a private repository.

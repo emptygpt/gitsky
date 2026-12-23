@@ -1,0 +1,16 @@
+# gitsky draws its own map, which also tests the action for real.
+name: gitsky
+on:
+  push: { branches: [main] }
+  schedule: [{ cron: "17 4 * * 1" }]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: gitsky
+jobs:
+  sky:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: ./
