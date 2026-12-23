@@ -178,18 +178,21 @@ export function viewer(D, THEMES) {
     a.download = `${D.name.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-')}-sky.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
   $('picture').onclick = () => { const c = sheet(2000); paint(c.getContext('2d'), 2000); c.toBlob((b) => save(b, 'png'), 'image/png'); };
-  const kind = window.MediaRecorder && ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  const kinds = !window.MediaRecorder ? [] : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].filter((m) => MediaRecorder.isTypeSupported(m));
   let film = null;
   $('video').onclick = () => {
     if (film) { film.cancelled = true; film.rec.stop(); return; }
-    const c = sheet(1080), g = c.getContext('2d'), chunks = [];
+    const c = sheet(1080), g = c.getContext('2d'), chunks = [], kind = kinds[0];
     const rec = new MediaRecorder(c.captureStream(30), { mimeType: kind, videoBitsPerSecond: 9e6 });
     const mine = film = { g, rec, cancelled: false, ending: 0 };
     rec.ondataavailable = (e) => chunks.push(e.data);
-    rec.onstop = () => { film = null; setPlaying(false); seek(t1); sync(); $('video').textContent = 'Save video'; if (!mine.cancelled) save(new Blob(chunks, { type: kind }), kind.includes('mp4') ? 'mp4' : 'webm'); };
+    rec.onstop = () => { film = null; setPlaying(false); seek(t1); sync(); $('video').textContent = 'Save video'; if (mine.cancelled) return;
+      const blob = new Blob(chunks, { type: kind });
+      // Some browsers claim a format and then write an empty file. Try the next one.
+      if (blob.size < 5000 && kinds.length > 1) { kinds.shift(); $('video').click(); } else save(blob, kind.includes('mp4') ? 'mp4' : 'webm'); };
     seek(t0); paint(g, 1080); rec.start(); setPlaying(true); $('video').textContent = 'Stop recording';
   };
-  if (!kind || t1 === t0) $('video').hidden = true;
+  if (!kinds.length || t1 === t0) $('video').hidden = true;
   if (t1 === t0) $('play').hidden = $('time').hidden = true;
   // Claude's artifact viewer blocks downloads, so do not offer them there.
   if (window.claude || /claude/.test(location.hostname)) $('picture').hidden = $('video').hidden = true;

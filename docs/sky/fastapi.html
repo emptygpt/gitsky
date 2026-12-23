@@ -21,7 +21,7 @@ footer{display:flex;gap:14px;align-items:center;padding:8px 20px 14px}footer but
 </style><script>if(location.hash==='#embed')document.documentElement.classList.add('embed')</script></head><body>
 <header><h1>fastapi/fastapi</h1><p>3,305 files, 8,226 commits. Larger stars changed more often, blue ones lately, red ones long ago. Lines join files that change together.</p>
 <div class="search"><input id="find" type="search" placeholder="Find a file" aria-label="Find a file" autocomplete="off"><ul id="found"></ul><span id="said" class="quiet" role="status"></span></div></header>
-<main><canvas id="sky" tabindex="0" role="application" aria-label="Star map of fastapi/fastapi: 3,305 files, 8,226 commits. Constellations: fastapi/__init__.py, docs/en, pyproject, sql-databases, mkdocs, test, utils, dependencies/utils.py, docs/tutorial, bigger-applications, translate, es/docs, params, docs, fastapi/security, test_tutorial001, test_tutorial/test_secu…, test_body_updates/test_…, en/data, test_tutorial/test_resp…. Arrow keys move the map, plus and minus zoom, 0 resets. Look up a star with Find a file."></canvas><div id="info" role="region" aria-label="Chosen file" tabindex="-1" hidden></div></main>
+<main><canvas id="sky" tabindex="0" role="application" aria-label="Star map of fastapi/fastapi: 3,305 files, 8,226 commits. Constellations: fastapi/__init__.py, docs/en, pyproject, sql-databases, mkdocs, test, utils, dependencies/utils.py, docs/tutorial, bigger-applications, translate, es/docs, params, docs, fastapi/security, test_tutorial001, test_tutorial/test_secu…, test_body_updates/test_…, en/data, test_tutorial/test_resp…. Arrow keys move the map, plus and minus zoom, 0 resets. Look up a star with Find a file."></canvas><div id="info" role="region" aria-label="Chosen file" tabindex="-1" hidden></div><noscript><p style="padding:0 20px">This map needs JavaScript. File previews, such as Files on iPhone and iPad, switch it off: open the page in a browser, or look at sky-night.svg.</p></noscript></main>
 <footer><button id="play">Replay history</button><input id="time" type="range" min="0" max="1000" value="1000" aria-label="Point in the project's history"><span id="date"></span><button id="reset">Reset view</button><button id="picture">Save picture</button><button id="video">Save video</button></footer>
 <script>
 function age(last, start, end) {
@@ -226,18 +226,21 @@ function viewer(D, THEMES) {
     a.download = `${D.name.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-')}-sky.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
   $('picture').onclick = () => { const c = sheet(2000); paint(c.getContext('2d'), 2000); c.toBlob((b) => save(b, 'png'), 'image/png'); };
-  const kind = window.MediaRecorder && ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  const kinds = !window.MediaRecorder ? [] : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].filter((m) => MediaRecorder.isTypeSupported(m));
   let film = null;
   $('video').onclick = () => {
     if (film) { film.cancelled = true; film.rec.stop(); return; }
-    const c = sheet(1080), g = c.getContext('2d'), chunks = [];
+    const c = sheet(1080), g = c.getContext('2d'), chunks = [], kind = kinds[0];
     const rec = new MediaRecorder(c.captureStream(30), { mimeType: kind, videoBitsPerSecond: 9e6 });
     const mine = film = { g, rec, cancelled: false, ending: 0 };
     rec.ondataavailable = (e) => chunks.push(e.data);
-    rec.onstop = () => { film = null; setPlaying(false); seek(t1); sync(); $('video').textContent = 'Save video'; if (!mine.cancelled) save(new Blob(chunks, { type: kind }), kind.includes('mp4') ? 'mp4' : 'webm'); };
+    rec.onstop = () => { film = null; setPlaying(false); seek(t1); sync(); $('video').textContent = 'Save video'; if (mine.cancelled) return;
+      const blob = new Blob(chunks, { type: kind });
+      // Some browsers claim a format and then write an empty file. Try the next one.
+      if (blob.size < 5000 && kinds.length > 1) { kinds.shift(); $('video').click(); } else save(blob, kind.includes('mp4') ? 'mp4' : 'webm'); };
     seek(t0); paint(g, 1080); rec.start(); setPlaying(true); $('video').textContent = 'Stop recording';
   };
-  if (!kind || t1 === t0) $('video').hidden = true;
+  if (!kinds.length || t1 === t0) $('video').hidden = true;
   if (t1 === t0) $('play').hidden = $('time').hidden = true;
   // Claude's artifact viewer blocks downloads, so do not offer them there.
   if (window.claude || /claude/.test(location.hostname)) $('picture').hidden = $('video').hidden = true;

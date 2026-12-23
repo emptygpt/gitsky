@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chart } from '../src/index.js';
-import { remoteUrl, isNoise, nameFromUrl } from '../src/git.js';
+import { remoteUrl, isNoise, nameFromUrl, safePath } from '../src/git.js';
 import { louvain, spanningTree, buildModel } from '../src/model.js';
 import { forgotten } from '../src/check.js';
 import { VIEW } from '../src/layout.js';
 import { cells, clip } from '../src/labels.js';
 
+const WINDOWS = process.platform === 'win32'; // does not allow " < > | or tabs in file names
 const BIN = fileURLToPath(new URL('../bin/gitsky.js', import.meta.url));
 
 function repo(t) {
@@ -68,7 +69,7 @@ test('same repository, same picture, and every star is inside the circle', async
 test('names from the repository cannot inject markup', async (t) => {
   const r = repo(t);
   const evil = '<img src=x onerror=alert(1)>';
-  for (let i = 0; i < 4; i++) r.commit(`${evil}.js`, 'b.js', 'c.js');
+  for (let i = 0; i < 4; i++) r.commit(WINDOWS ? 'a&lt;.js' : `${evil}.js`, 'b.js', 'c.js');
   const sky = await chart(r.dir, { name: `me/${evil}` });
   assert.ok(!sky.svg().includes('<img'));
   assert.ok(!sky.html().includes('<img'));
@@ -102,6 +103,7 @@ test('repository addresses', () => {
   for (const page of ['github.com/vuejs/core', 'https://github.com/vuejs/core/tree/main', 'https://www.github.com/vuejs/core.git']) assert.equal(remoteUrl(page), 'https://github.com/vuejs/core.git');
   assert.equal(nameFromUrl('https://user:SECRET@git.corp.io/repo.git?private_token=SECRET'), 'git.corp.io/repo');
   assert.equal(remoteUrl('git@github.com:a/b.git'), 'git@github.com:a/b.git');
+  assert.equal(nameFromUrl('C:\\Users\\jane\\proj.git'), 'jane/proj');
   for (const bad of ['--upload-pack=x', 'a/b/c/d', 'ext::sh -c id', 'file']) assert.equal(remoteUrl(bad), null);
 });
 
@@ -165,7 +167,7 @@ test('check compares a change with the past commits most like it', () => {
 test('a merged-in repository keeps its own names', async (t) => {
   const r = repo(t);
   for (let i = 0; i < 6; i++) r.commit('README.md');
-  const main = execFileSync('git', ['branch', '--show-current'], { cwd: r.dir, encoding: 'utf8' }).trim();
+  const main = execFileSync('git', ['symbolic-ref', '--short', 'HEAD'], { cwd: r.dir, encoding: 'utf8' }).trim();
   r.git('checkout', '-q', '--orphan', 'other'); r.git('rm', '-rqf', '.');
   r.commit('README.md'); r.commit('README.md');
   mkdirSync(path.join(r.dir, 'lib')); r.git('mv', 'README.md', 'lib/README.md'); r.tick(); r.git('commit', '-qm', 'move');
@@ -177,10 +179,10 @@ test('a merged-in repository keeps its own names', async (t) => {
 
 test('file names may contain any character, and broken clocks do not stretch the timeline', async (t) => {
   const r = repo(t);
-  const odd = ['quo"te.js', 'tab\tname.js', '中文.js'];
+  const odd = [...(WINDOWS ? ["it's.js"] : ['quo"te.js', 'tab\tname.js']), '中文.js'];
   for (let i = 0; i < 4; i++) r.commit(...odd);
   writeFileSync(path.join(r.dir, 'x'), ''); r.git('add', '-A');
-  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x'], { cwd: r.dir, env: { ...process.env, GIT_COMMITTER_DATE: '4000000000 +0000' } });
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x'], { cwd: r.dir, env: { ...process.env, GIT_COMMITTER_DATE: '4000000000 +0000' } });
   const { model } = await chart(r.dir);
   for (const f of odd) assert.equal(model.stars.find((s) => s.file === f).commits, 4);
   assert.ok(new Date(model.end * 1000).getFullYear() < 2050);
@@ -190,7 +192,7 @@ test('output never follows a link out of the folder', (t) => {
   const r = repo(t);
   r.commit('a.txt');
   mkdirSync(path.join(r.dir, 'gitsky-out')); writeFileSync(path.join(r.dir, 'mine.txt'), 'mine');
-  symlinkSync('../mine.txt', path.join(r.dir, 'gitsky-out', 'sky.html'));
+  try { symlinkSync('../mine.txt', path.join(r.dir, 'gitsky-out', 'sky.html')); } catch (e) { if (e.code === 'EPERM') return t.skip('Windows allows links only to administrators'); throw e; }
   assert.equal(spawnSync('node', [BIN], { cwd: r.dir }).status, 0);
   assert.equal(readFileSync(path.join(r.dir, 'mine.txt'), 'utf8'), 'mine');
 });
@@ -212,7 +214,7 @@ test('check includes commits already made on the branch', (t) => {
   t.after(() => rmSync(copy, { recursive: true, force: true }));
   execFileSync('git', ['clone', '-q', r.dir, copy]);
   writeFileSync(path.join(copy, 'config.c'), 'new');
-  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qam', 'x'], { cwd: copy });
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qam', 'x'], { cwd: copy });
   assert.match(spawnSync('node', [BIN, 'check'], { cwd: copy, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '' } }).stdout, /Did you forget manual\.conf/);
 });
 
@@ -225,4 +227,41 @@ test('names in any script are measured and shortened without breaking a characte
   const sky = await chart(r.dir, { name: `组/${'🚀'.repeat(20)}` });
   assert.ok(sky.svg().isWellFormed?.() ?? true);
   assert.deepEqual(sky.model.distant.map((l) => [sky.model.stars[l.a].file, sky.model.stars[l.b].file].sort()), [['核心/登录.js', '页面/表单.js']]);
+});
+
+test('a folder posing as a repository is refused by git versions before 2.38 too', (t) => {
+  const r = repo(t);
+  const lib = path.join(r.dir, 'lib'), git = (...a) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'safe.bareRepository=all', ...a], { cwd: lib, stdio: 'pipe' });
+  execFileSync('git', ['init', '-q', '--bare', lib]);
+  const config = '[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n';
+  writeFileSync(path.join(lib, 'config'), config);
+  writeFileSync(path.join(lib, '.gitattributes'), '* filter=x\n'); writeFileSync(path.join(lib, 'a'), 'a');
+  git('add', '-f', 'a', '.gitattributes'); git('commit', '-qm', 'x');
+  writeFileSync(path.join(lib, 'config'), `${config}[filter "x"]\n\tclean = "touch ../pwned; cat"\n`); writeFileSync(path.join(lib, 'a'), 'bb');
+  assert.equal(spawnSync('node', [BIN, 'check'], { cwd: lib }).status, 1);
+  assert.ok(!existsSync(path.join(r.dir, 'pwned')));
+});
+
+test('git is never taken from the repository being read', () => {
+  assert.deepEqual(safePath('C:\\repo\\node_modules\\.bin;.;;"C:\\Program Files\\Git\\cmd"', path.win32), ['C:\\Program Files\\Git\\cmd']);
+  assert.deepEqual(safePath('/repo/node_modules/.bin:bin:/usr/bin', path.posix), ['/usr/bin']);
+});
+
+test('long JSON arrives whole through a pipe', { skip: WINDOWS }, (t) => {
+  const r = repo(t);
+  r.commit('a.txt');
+  for (let i = 0; i < 3000; i++) writeFileSync(path.join(r.dir, `a-rather-long-name-for-a-new-file-${i}`), '');
+  const out = execFileSync('sh', ['-c', '"$0" "$1" check --json | { sleep 2; cat; }', process.execPath, BIN], { cwd: r.dir, encoding: 'utf8' });
+  assert.equal(JSON.parse(out).changed.length, 3000);
+});
+
+test('a rename that only one branch made credits both branches', async (t) => {
+  const r = repo(t);
+  r.commit('a.js'); r.commit('a.js');
+  r.git('branch', 'side'); r.commit('other.js');
+  r.git('checkout', '-q', 'side'); r.git('mv', 'a.js', 'b.js'); r.tick(); r.git('commit', '-qm', 'move');
+  r.git('checkout', '-q', '-'); r.commit('a.js');
+  r.git('merge', '-q', '-X', 'ours', '-m', 'm', 'side');
+  const { model } = await chart(r.dir);
+  assert.equal(model.stars.find((s) => s.file === 'b.js').commits, 4);
 });
