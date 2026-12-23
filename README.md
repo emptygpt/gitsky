@@ -120,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: emptygpt/gitsky@v1
+      - uses: emptygpt/gitsky@main
 ```
 
 Commit it to your default branch, or the Actions tab will not offer to run it. Run it once from there, then paste this with your own `OWNER/REPO`, in both places:

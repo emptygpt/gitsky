@@ -77,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
-      - uses: emptygpt/gitsky@v1
+      - uses: emptygpt/gitsky@main
 ```
 
 把这个文件提交到默认分支，否则 Actions 页面不会出现运行按钮。然后在 Actions 页面选 gitsky，点 “Run workflow” 运行一次。成功后把下面这段贴进 README，`OWNER/REPO` 换成你自己的（共两处）：
