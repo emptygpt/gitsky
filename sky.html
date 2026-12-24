@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>emptygpt/gitsky star map</title>
+<meta name="claude:search" content="Interactive star map of the git history of emptygpt/gitsky. Each file is a star and files that change together form constellations. Replay the history, zoom, and search for a file.">
+<style>
+:root{--page:#17457f;--disc:#0c2a55;--line:#9cc3ee;--text:#eef5ff;--soft:#a9c6e8;--far:#ff9d8a}
+*{box-sizing:border-box}body{margin:0;height:100vh;height:100dvh;overflow:hidden;background:var(--page);color:var(--text);font:16px/1.45 'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua','URW Palladio L',P052,Georgia,serif;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
+header{display:flex;gap:4px 28px;align-items:baseline;padding:14px 20px 6px;flex-wrap:wrap}
+h1{font-size:28px;line-height:1.1;font-weight:400;margin:0;overflow-wrap:anywhere}header p{margin:0;color:var(--soft);flex:1}
+main{position:relative;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+button,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--text);outline-offset:2px}canvas:focus-visible{outline-offset:-3px}
+.search{position:relative;width:230px}.search input{width:100%;height:44px;padding:0 12px;border:1px solid var(--line);background:var(--disc);border-radius:3px}.search input::placeholder{color:var(--soft);opacity:1}
+#found{position:absolute;z-index:3;top:46px;right:0;width:min(420px,calc(100vw - 32px));margin:0;padding:0;list-style:none;background:var(--disc);box-shadow:0 0 0 1px var(--line)}#found:empty{display:none}#found li{padding:0 12px}#found button{display:block;width:calc(100% + 24px);margin:0 -12px;padding:10px 12px;border:0;background:none;text-align:left;overflow-wrap:anywhere}#found button:hover{background:var(--page)}
+#info{position:absolute;left:20px;bottom:12px;width:min(340px,calc(100% - 40px));padding:14px 16px;background:var(--disc);box-shadow:0 0 0 1px var(--line);max-height:calc(100% - 24px);overflow:auto;pointer-events:none}#info.on{pointer-events:auto}
+#info p{margin:0}#info .file{font-size:19px;line-height:1.25;overflow-wrap:anywhere}#info .file span{color:var(--soft)}#info .head{margin-top:10px;color:var(--soft)}
+#info ul{list-style:none;margin:2px 0 0;padding:0}#info li{display:flex;gap:12px;align-items:baseline;justify-content:space-between}#info li span{color:var(--soft);white-space:nowrap}#info li button{border:0;background:none;padding:3px 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}#info li button:hover{text-decoration:underline}
+footer{display:flex;gap:14px;align-items:center;padding:8px 20px 14px}footer button{height:44px;padding:0 16px;border:1px solid var(--line);background:none;border-radius:3px;white-space:nowrap}#play{background:var(--text);color:var(--page);border-color:var(--text);min-width:138px}
+#time{flex:1;min-width:60px;height:44px;accent-color:var(--text)}#date{min-width:76px;font-variant-numeric:tabular-nums}
+@media(max-width:600px){header{padding:12px 16px 4px}h1{font-size:23px}header p{flex-basis:100%;order:3}.search{width:auto;flex:1 0 130px}footer{padding:6px 16px 12px;gap:10px}#info{left:16px;width:calc(100% - 32px)}#play{min-width:0;padding:0 12px}}
+.embed header{display:none}.embed canvas{touch-action:pan-y}.embed body{grid-template-rows:minmax(0,1fr) auto}[hidden]{display:none!important}.quiet{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}@media(max-height:480px){header{padding-top:8px}header p{display:none}.search{margin-left:auto}footer{padding:4px 20px 8px}}@media(max-width:820px){footer{flex-wrap:wrap}#time{order:-2;flex:1 1 calc(100% - 90px)}#reset{display:none}#date{order:-1}footer button{flex:1;padding:0 8px}}.embed #reset,.embed #picture,.embed #video{display:none}.embed footer button{flex:none;padding:0 14px}.embed #time{order:0;flex:1}.embed #date{order:0}
+</style><script>if(location.hash==='#embed')document.documentElement.classList.add('embed')</script></head><body>
+<header><h1>emptygpt/gitsky</h1><p>34 files, 6 commits. Larger stars changed more often, blue ones lately, red ones long ago.</p>
+<div class="search"><input id="find" type="search" placeholder="Find a file" aria-label="Find a file" autocomplete="off"><ul id="found"></ul><span id="said" class="quiet" role="status"></span></div></header>
+<main><canvas id="sky" tabindex="0" role="application" aria-label="Star map of emptygpt/gitsky: 34 files, 6 commits. Arrow keys move the map, plus and minus zoom, 0 resets. Look up a star with Find a file."></canvas><div id="info" role="region" aria-label="Chosen file" tabindex="-1" hidden></div><noscript><p style="padding:0 20px">This map needs JavaScript. File previews, such as Files on iPhone and iPad, switch it off: open the page in a browser, or look at sky-night.svg.</p></noscript></main>
+<footer><button id="play">Replay history</button><input id="time" type="range" min="0" max="1000" value="1000" aria-label="Point in the project's history"><span id="date"></span><button id="reset">Reset view</button><button id="picture">Save picture</button><button id="video">Save video</button></footer>
+<script>
+function age(last, start, end) {
+  return end > start ? Math.sqrt(Math.max(0, (end - last) / (end - start))) : 0;
+}
+function mix(colors, t) {
+  const p = Math.min(0.9999, Math.max(0, t)) * (colors.length - 1), i = Math.floor(p), f = p - i;
+  const rgb = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
+  const a = rgb(colors[i]), b = rgb(colors[i + 1]);
+  return '#' + a.map((v, k) => Math.round(v + (b[k] - v) * f).toString(16).padStart(2, '0')).join('');
+}
+function radius(commits, max, member, crowd = 1) {
+  const t = Math.log(1 + commits) / Math.log(1 + Math.max(max, 8));
+  const least = 0.7 * Math.max(1, crowd), shrink = Math.min(1, crowd);
+  const r = least + (11.2 - least) * Math.pow(t, 2.3);
+  return member ? Math.max(2.6, r) : Math.max(0.7, r * (shrink + (1 - shrink) * Math.pow(t, 6)));
+}
+function points(r) {
+  const n = r > 7.6 ? 8 : r > 5.6 ? 6 : r > 4 ? 5 : 0;
+  if (!n) return null;
+  const out = [];
+  for (let i = 0; i < n * 2; i++) {
+    const a = (i * Math.PI) / n - Math.PI / 2, d = i % 2 ? r * 0.56 : r * 1.35;
+    out.push([Math.cos(a) * d, Math.sin(a) * d]);
+  }
+  return out;
+}
+function viewer(D, THEMES) {
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('sky'), screen = canvas.getContext('2d');
+  let ctx = screen;
+  const V = D.view, S = D.stars, N = S.length;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const embed = document.documentElement.classList.contains('embed');
+  let theme = 'night', ramp = [];
+  const pickTheme = () => {
+    const forced = document.documentElement.dataset.theme;
+    theme = forced === 'light' ? 'day' : forced === 'dark' ? 'night' : D.theme || (embed || dark.matches ? 'night' : 'day');
+    const c = THEMES[theme]; ramp = Array.from({ length: 256 }, (_, i) => mix(c.temps, i / 255));
+    for (const k of ['page', 'disc', 'line', 'text', 'soft', 'far']) document.documentElement.style.setProperty('--' + k, c[k]);
+    document.documentElement.style.colorScheme = theme === 'night' ? 'dark' : 'light';
+    dirty = true;
+  };
+
+  // Replay state: how often each star was touched up to commit `at`.
+  const counts = new Uint32Array(N), lastTouch = new Float64Array(N), flare = new Float32Array(N);
+  const full = S.map((s) => s[3]);
+  const max = full.reduce((a, b) => Math.max(a, b), 1);
+  const t0 = D.start, t1 = D.end;
+  // Files that came in with a merge have no commits of their own. They show once the replay is over.
+  const shown = (i) => counts[i] > 0 || (clock >= t1 && !full[i]);
+  let at = 0, clock = t1, playing = false, dirty = true;
+  function advance(time, glow) {
+    while (at < D.commits.length && D.commits[at][0] <= time) {
+      const c = D.commits[at++];
+      for (let i = 1; i < c.length; i++) { counts[c[i]]++; lastTouch[c[i]] = c[0]; if (glow) flare[c[i]] = 1; }
+    }
+    clock = time; dirty = true;
+  }
+  function seek(time, glow = false) {
+    if (time < clock) { counts.fill(0); lastTouch.fill(0); flare.fill(0); at = 0; }
+    advance(time, glow);
+  }
+
+  // View
+  let W = 0, H = 0, k = 1, ox = 0, oy = 0, hover = -1, pinned = -1;
+  const pad = 46;
+  function fit() {
+    const span = 2 * (V.r + pad);
+    k = Math.min(W, H) / span; ox = W / 2 - V.cx * k; oy = H / 2 - V.cy * k; dirty = true;
+  }
+  function resize() {
+    const b = canvas.getBoundingClientRect(), r = Math.min(2, devicePixelRatio || 1);
+    W = b.width; H = b.height; canvas.width = W * r; canvas.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0); fit();
+  }
+  const near = new Map();
+  for (const [a, b, n] of D.links) for (const [p, q] of [[a, b], [b, a]]) { if (!near.has(p)) near.set(p, []); near.get(p).push([q, n]); }
+  for (const l of near.values()) l.sort((p, q) => q[1] - p[1]);
+
+  const outline = (x, y, pts, z) => { ctx.beginPath(); pts.forEach(([a, b], i) => (i ? ctx.lineTo(x + a * z, y + b * z) : ctx.moveTo(x + a * z, y + b * z))); ctx.closePath(); ctx.fill(); };
+  const months = (t) => new Date(t * 1000).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+  function draw() {
+    const c = THEMES[theme], X = (x) => x * k + ox, Y = (y) => y * k + oy;
+    const z = Math.max(0.42, Math.pow(k, 0.7)), focus = pinned >= 0 ? pinned : hover;
+    ctx.fillStyle = c.page; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = c.disc; ctx.beginPath(); ctx.arc(X(V.cx), Y(V.cy), V.r * k, 0, 7); ctx.fill();
+    ctx.strokeStyle = c.line; ctx.lineWidth = 0.7; ctx.globalAlpha = 0.28;
+    for (const f of [0.25, 0.5, 0.75]) { ctx.beginPath(); ctx.arc(X(V.cx), Y(V.cy), V.r * k * f, 0, 7); ctx.stroke(); }
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; ctx.moveTo(X(V.cx + Math.sin(a) * V.r * 0.04), Y(V.cy - Math.cos(a) * V.r * 0.04)); ctx.lineTo(X(V.cx + Math.sin(a) * V.r), Y(V.cy - Math.cos(a) * V.r)); }
+    ctx.stroke(); ctx.globalAlpha = 1; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(X(V.cx), Y(V.cy), V.r * k, 0, 7); ctx.stroke();
+
+    const frac = (clock - t0) / (t1 - t0 || 1);
+    ctx.lineWidth = 3.2 * k; ctx.strokeStyle = c.text;
+    D.rim.forEach((b, i) => {
+      const f = (i + 0.5) / D.rim.length; if (!b) return;
+      const a = f * Math.PI * 2, r0 = V.r + 5, r1 = r0 + 3 + b * 26;
+      ctx.globalAlpha = f <= frac ? 0.9 : 0.18;
+      ctx.beginPath(); ctx.moveTo(X(V.cx + Math.sin(a) * r0), Y(V.cy - Math.cos(a) * r0)); ctx.lineTo(X(V.cx + Math.sin(a) * r1), Y(V.cy - Math.cos(a) * r1)); ctx.stroke();
+    });
+    ctx.globalAlpha = 1;
+
+    for (const [a, b, far] of D.lines) {
+      if (counts[a] < 1 || counts[b] < 1) continue;
+      const on = a === focus || b === focus;
+      const p = S[a], q = S[b], dx = q[1] - p[1], dy = q[2] - p[2], d = Math.hypot(dx, dy) || 1;
+      const ra = radius(counts[a], max, true, D.crowd) * 1.3 + 3, rb = radius(counts[b], max, true, D.crowd) * 1.3 + 3;
+      if (d <= ra + rb) continue;
+      ctx.strokeStyle = far ? c.far : c.line; ctx.lineWidth = on ? 2.4 : far ? 1.7 : 1.1;
+      ctx.globalAlpha = Math.min(1, 0.65 + Math.max(flare[a], flare[b]) * 0.35);
+      ctx.beginPath(); ctx.moveTo(X(p[1] + (dx / d) * ra), Y(p[2] + (dy / d) * ra)); ctx.lineTo(X(q[1] - (dx / d) * rb), Y(q[2] - (dy / d) * rb)); ctx.stroke();
+    }
+    // Strong pairs that ended up in different constellations.
+    ctx.strokeStyle = c.far; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.7;
+    for (const [a, b, d] of D.arcs) if (counts[a] && counts[b]) { ctx.beginPath(); ctx.moveTo(X(S[a][1]), Y(S[a][2])); ctx.quadraticCurveTo(X(d[0]), Y(d[1]), X(S[b][1]), Y(S[b][2])); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    if (focus >= 0) {
+      ctx.strokeStyle = c.text; ctx.lineWidth = 1;
+      for (const [j] of (near.get(focus) || []).slice(0, 8)) {
+        if (!counts[j]) continue;
+        ctx.globalAlpha = 0.55; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(X(S[focus][1]), Y(S[focus][2])); ctx.lineTo(X(S[j][1]), Y(S[j][2])); ctx.stroke();
+      }
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    for (let i = 0; i < N; i++) {
+      if (!shown(i)) continue;
+      const s = S[i], x = X(s[1]), y = Y(s[2]);
+      if (x < -30 || y < -30 || x > W + 30 || y > H + 30) continue;
+      const r = radius(counts[i], max, s[4] >= 0, D.crowd), g = flare[i];
+      ctx.fillStyle = ramp[Math.round(age(lastTouch[i] || t0, t0, clock) * 255)];
+      if (g > 0.02) { ctx.globalAlpha = g * 0.32; ctx.beginPath(); ctx.arc(x, y, (r + 1.5 + Math.min(9, r * 1.7) * g) * z, 0, 7); ctx.fill(); }
+      ctx.globalAlpha = s[4] < 0 ? 0.8 : 1;
+      const pts = points(r);
+      const dot = Math.max(0.5, r * z);
+      // A dot this small looks the same as a square, which is much faster to draw.
+      if (pts) outline(x, y, pts, z); else if (dot < 0.8) ctx.fillRect(x - dot * 0.89, y - dot * 0.89, dot * 1.78, dot * 1.78); else { ctx.beginPath(); ctx.arc(x, y, dot, 0, 7); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      if (i === focus) { ctx.strokeStyle = c.text; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, (r * 1.35 + 5) * z, 0, 7); ctx.stroke(); }
+    }
+    ctx.strokeStyle = c.disc; ctx.lineWidth = 4; ctx.lineJoin = 'round';
+    const seen = (g) => D.groups[g].filter((m) => counts[m] > 0).length > 1;
+    // Zoomed out, text shrinks less than the map does, so leave out a label that would touch an earlier one.
+    const boxes = [];
+    const label = (l, style, color) => {
+      // Its distance to the star scales with the text, so it never slides onto the star.
+      const scale = Math.max(0.7, Math.pow(k, 0.7)), size = l.size * scale, s = S[l.star];
+      const x = X(s[1]) + (l.x - s[1]) * scale, y = Y(s[2]) + (l.y - s[2]) * scale;
+      ctx.font = `${style}${size}px ${D.font}`; ctx.textAlign = l.at || 'center';
+      const half = ctx.measureText(l.text).width / 2 + 2, mid = x + (l.at === 'start' ? half : l.at === 'end' ? -half : 0);
+      if (boxes.some((b) => Math.abs(b[0] - mid) < b[2] + half && Math.abs(b[1] - y) < (b[3] + size) / 2)) return;
+      boxes.push([mid, y, half, size]);
+      ctx.strokeText(l.text, x, y); ctx.fillStyle = color; ctx.fillText(l.text, x, y);
+    };
+    for (const l of D.names) if (seen(l.group)) label(l, 'italic ', c.text);
+    if (k > 0.5 || N <= 40) for (const l of D.files) if (counts[l.star] > (N <= 40 ? 0 : 1)) label(l, '', c.soft);
+  }
+
+  let before = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - before) / 1000); before = now;
+    if (playing) {
+      advance(Math.min(t1, clock + (dt * (t1 - t0)) / (film ? 14 : 24)), true);
+      if (clock >= t1) setPlaying(false);
+      sync();
+    }
+    step(dt);
+    if (film) {
+      paint(film.g, 1080);
+      if (!playing && (film.ending += dt) > 1.5 && film.rec.state === 'recording') film.rec.stop();
+    }
+    if (dirty) { dirty = false; draw(); }
+    requestAnimationFrame(frame);
+  }
+  function step(dt) {
+    let any = false; const decay = Math.exp(-dt * 2.4);
+    for (let i = 0; i < N; i++) if (flare[i] > 0.02) { flare[i] *= decay; any = true; } else flare[i] = 0;
+    if (any) dirty = true;
+  }
+
+  // Pictures and video are painted on a separate canvas with the title included.
+  function paint(target, size) {
+    const keep = [W, H, k, ox, oy, ctx, pinned, hover];
+    target.setTransform(size / 1080, 0, 0, size / 1080, 0, 0); size = 1080;
+    W = H = size; k = size / 1250; ox = size / 2 - V.cx * k; oy = size * 0.515 - V.cy * k; ctx = target; pinned = hover = -1;
+    draw();
+    const c = THEMES[theme], u = size / 1000, cut = D.name.lastIndexOf('/') + 1;
+    const say = (t, x, y, s, color, align) => { ctx.font = `${s * u}px ${D.font}`; ctx.fillStyle = color; ctx.textAlign = align; ctx.fillText(t, x * u, y * u); };
+    if (cut) say(D.name.slice(0, cut - 1), 28, 42, 18, c.soft, 'left');
+    say(D.title.text, 28, cut ? 78 : 56, D.title.size, c.text, 'left');
+    say(months(clock), 972, 48, 24, c.text, 'right');
+    say(`${at.toLocaleString('en-US')} commits`, 972, 76, 17, c.soft, 'right');
+    say('github.com/emptygpt/gitsky', 972, 976, 15, c.soft, 'right');
+    [W, H, k, ox, oy, ctx, pinned, hover] = keep; dirty = true;
+  }
+  const sheet = (size) => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+  function save(blob, ext) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `${D.name.replace(/[^\p{L}\p{M}\p{N}_.-]+/gu, '-')}-sky.${ext}`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  $('picture').onclick = () => { const c = sheet(2000); paint(c.getContext('2d'), 2000); c.toBlob((b) => save(b, 'png'), 'image/png'); };
+  const kinds = !window.MediaRecorder ? [] : ['video/mp4;codecs=avc1.640028', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].filter((m) => MediaRecorder.isTypeSupported(m));
+  let film = null;
+  $('video').onclick = () => {
+    if (film) { film.cancelled = true; film.rec.stop(); return; }
+    const c = sheet(1080), g = c.getContext('2d'), chunks = [], kind = kinds[0];
+    const rec = new MediaRecorder(c.captureStream(30), { mimeType: kind, videoBitsPerSecond: 9e6 });
+    const mine = film = { g, rec, cancelled: false, ending: 0 };
+    rec.ondataavailable = (e) => chunks.push(e.data);
+    rec.onstop = () => { film = null; setPlaying(false); seek(t1); sync(); $('video').textContent = 'Save video'; if (mine.cancelled) return;
+      const blob = new Blob(chunks, { type: kind });
+      // Some browsers claim a format and then write an empty file. Try the next one.
+      if (blob.size < 5000 && kinds.length > 1) { kinds.shift(); $('video').click(); } else save(blob, kind.includes('mp4') ? 'mp4' : 'webm'); };
+    seek(t0); paint(g, 1080); rec.start(); setPlaying(true); $('video').textContent = 'Stop recording';
+  };
+  if (!kinds.length || t1 === t0) $('video').hidden = true;
+  if (t1 === t0) $('play').hidden = $('time').hidden = true;
+  // Claude's artifact viewer blocks downloads, so do not offer them there.
+  if (window.claude || /claude/.test(location.hostname)) $('picture').hidden = $('video').hidden = true;
+
+  // Controls
+  const time = $('time');
+  function sync() {
+    time.value = String(Math.round(((clock - t0) / (t1 - t0 || 1)) * 1000));
+    $('date').textContent = months(clock);
+    time.setAttribute('aria-valuetext', $('date').textContent);
+    if (pinned >= 0 && tally) tally.textContent = touched(pinned);
+  }
+  function setPlaying(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Replay history'; }
+  $('play').onclick = () => {
+    if (film) return; if (!playing && clock >= t1) seek(t0); setPlaying(!playing); };
+  time.oninput = () => {
+    if (film) return; setPlaying(false); seek(t0 + (Number(time.value) / 1000) * (t1 - t0)); sync(); };
+
+  const box = $('info');
+  let tally = null;
+  const touched = (i) => (!full[i] ? 'Came in with a merge, with no commits of its own here' : !counts[i] ? 'Not there yet' : `${counts[i].toLocaleString('en-US')} ${counts[i] === 1 ? 'commit' : 'commits'}, last in ${months(lastTouch[i])}`);
+  function describe(i) {
+    box.replaceChildren();
+    if (i < 0) { box.hidden = true; return; }
+    const add = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; box.append(e); return e; };
+    const s = S[i], cut = s[0].lastIndexOf('/') + 1;
+    const title = add('p', '', 'file'); const dir = document.createElement('span'); dir.textContent = s[0].slice(0, cut); title.append(dir, s[0].slice(cut));
+    tally = add('p', touched(i));
+    const mates = (near.get(i) || []).slice(0, 5);
+    if (mates.length) {
+      add('p', 'Most often changed with', 'head');
+      const ul = add('ul', '');
+      for (const [j, n] of mates) {
+        const li = document.createElement('li'), b = document.createElement('button');
+        b.textContent = `\u2066${S[j][0]}\u2069`; b.title = S[j][0]; b.onclick = () => { pin(j); box.focus(); };
+        const c = document.createElement('span'); c.textContent = `${n} times`; li.append(b, c); ul.append(li);
+      }
+    }
+    box.hidden = false;
+  }
+  function pin(i) {
+    if (i < 0 && box.contains(document.activeElement)) canvas.focus();
+    pinned = i; describe(i); box.classList.toggle('on', i >= 0); dirty = true;
+    if (i < 0) return;
+    // Bring the star into view when it is off the edge or behind the panel.
+    const x = S[i][1] * k + ox, y = S[i][2] * k + oy, top = box.offsetTop, right = box.offsetLeft + box.offsetWidth;
+    if (x > 20 && y > 20 && x < W - 20 && y < H - 20 && (x > right + 20 || y < top - 20)) return;
+    ox += W / 2 - x; oy += (right > W / 2 ? top : H) / 2 - y;
+  }
+  function pick(e) {
+    const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+    let best = -1, dist = e.pointerType === 'touch' ? 26 : 16;
+    for (let i = 0; i < N; i++) {
+      if (!shown(i)) continue;
+      const d = Math.hypot(S[i][1] * k + ox - x, S[i][2] * k + oy - y) - Math.min(8, radius(counts[i], max, S[i][4] >= 0, D.crowd));
+      if (d < dist) { dist = d; best = i; }
+    }
+    return best;
+  }
+  const down = new Map(); let moved = 0, pinch = 0;
+  function zoom(x, y, f) {
+    const base = Math.min(W, H) / (2 * (V.r + pad)), next = Math.min(base * 14, Math.max(base * 0.8, k * f));
+    ox = x - ((x - ox) * next) / k; oy = y - ((y - oy) * next) / k; k = next; dirty = true;
+  }
+  canvas.onpointerdown = (e) => { canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, [e.clientX, e.clientY]); if (down.size === 1) moved = 0; pinch = 0; };
+  canvas.onpointermove = (e) => {
+    const p = down.get(e.pointerId);
+    if (!p) { const h = pick(e); if (h !== hover) { hover = h; canvas.style.cursor = h >= 0 ? 'pointer' : 'grab'; if (pinned < 0) describe(h); dirty = true; } return; }
+    const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+    // Inside another page, one finger up or down scrolls that page.
+    ox += dx / down.size; if (!embed || e.pointerType !== 'touch' || down.size > 1) oy += dy / down.size; dirty = true;
+    if (down.size === 2) {
+      const [a, b] = [...down.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), r = canvas.getBoundingClientRect();
+      if (pinch) zoom((a[0] + b[0]) / 2 - r.left, (a[1] + b[1]) / 2 - r.top, d / pinch); pinch = d;
+    }
+  };
+  canvas.onpointerup = canvas.onpointercancel = (e) => { const had = down.delete(e.pointerId); pinch = 0; if (had && !down.size && moved < 8 && e.type === 'pointerup') pin(pick(e)); };
+  canvas.addEventListener('wheel', (e) => { if (embed && !e.ctrlKey) return; e.preventDefault(); const r = canvas.getBoundingClientRect(); zoom(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
+  canvas.onkeydown = (e) => {
+    const m = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key];
+    if (m) { ox += m[0]; oy += m[1]; dirty = true; e.preventDefault(); }
+    if (e.key === '+' || e.key === '=') zoom(W / 2, H / 2, 1.25);
+    if (e.key === '-') zoom(W / 2, H / 2, 0.8);
+    if (e.key === '0') fit();
+  };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target !== $('find')) pin(-1); });
+  $('reset').onclick = () => { fit(); pin(-1); };
+  const list = $('found');
+  $('find').oninput = (e) => {
+    const q = e.target.value.trim().normalize().toLowerCase(); list.replaceChildren(); $('said').textContent = '';
+    if (!q) return;
+    const hits = []; for (let i = 0; i < N && hits.length < 8; i++) if (S[i][0].normalize().toLowerCase().includes(q)) hits.push(i);
+    if (!hits.length) { const li = document.createElement('li'); li.textContent = 'No file matches'; list.append(li); }
+    $('said').textContent = !hits.length ? 'No file matches' : hits.length === 8 ? 'First 8 matches' : hits.length === 1 ? '1 match' : `${hits.length} matches`;
+    for (const i of hits) {
+      const li = document.createElement('li'), b = document.createElement('button'); b.textContent = S[i][0];
+      b.onclick = () => { if (!shown(i)) { setPlaying(false); seek(t1); sync(); } const base = Math.min(W, H) / (2 * (V.r + pad)); k = base * 2.6; ox = W / 2 - S[i][1] * k; oy = H / 2 - S[i][2] * k; pin(i); list.replaceChildren(); $('said').textContent = ''; e.target.value = ''; box.focus(); };
+      li.append(b); list.append(li);
+    }
+  };
+  $('find').onkeydown = (e) => { if (e.key === 'Enter') list.querySelector('button')?.click(); if (e.key === 'Escape') { e.target.value = ''; list.replaceChildren(); } };
+
+  clock = t0 - 1; seek(t1);
+  dark.addEventListener('change', pickTheme);
+  const themeWatch = new MutationObserver(pickTheme); themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const sizeWatch = new ResizeObserver(resize); sizeWatch.observe(canvas);
+  pickTheme(); resize(); sync(); draw();
+  window.gitsky = { seek: (f, glow) => { seek(t0 + f * (t1 - t0), glow); sync(); }, step, draw, pin };
+  if (embed && !still && t1 > t0) $('play').click();
+  requestAnimationFrame(frame);
+}
+viewer({"name":"emptygpt/gitsky","title":{"text":"gitsky","size":36},"view":{"w":1400,"h":1200,"cx":700,"cy":600,"r":520},"start":1798043766,"end":1798101944,"theme":null,"font":"'Iowan Old Style','Palatino Linotype',Palatino,'Book Antiqua','URW Palladio L',P052,Georgia,serif","crowd":4.5374260648651505,"stars":[["README.md",890.7,467.7,4,-1],["README.zh-CN.md",824.1,492.8,3,-1],[".github/workflows/test.yml",409.4,910.9,2,-1],["bin/gitsky.js",842.9,711.4,2,-1],["docs/react-night.svg",729.2,560.9,2,-1],["docs/redis-day.svg",424.5,790.3,2,-1],["docs/redis-night.svg",340.9,314.9,2,-1],["docs/sky/express.html",1000.7,794.2,2,-1],["docs/sky/fastapi.html",602.6,330.7,2,-1],["docs/sky/react.html",572.2,740.8,2,-1],["docs/sky/redis.html",777.7,651.1,2,-1],["docs/sky/vue.html",559.5,867.4,2,-1],["src/git.js",798.2,744.4,2,-1],["src/html.js",957.5,641.5,2,-1],["src/viewer.js",395.6,391.8,2,-1],["test/gitsky.test.js",982.8,501.7,2,-1],[".github/ISSUE_TEMPLATE/bug.yml",747.5,881.1,1,-1],[".github/workflows/gitsky.yml",417.5,313.7,1,-1],[".gitignore",707.1,975.7,1,-1],["LICENSE",673.8,212.6,1,-1],["action.yml",713.5,677.7,1,-1],["docs/card.png",773.8,367.6,1,-1],["docs/index.html",721,287.1,1,-1],["docs/replay.gif",552.8,592.7,1,-1],["docs/vue-day.svg",547.2,398.6,1,-1],["package.json",430.8,462.1,1,-1],["scripts/backtest.js",381.4,809.8,1,-1],["src/check.js",822.4,910.2,1,-1],["src/index.js",924.9,502.4,1,-1],["src/labels.js",299.9,577.4,1,-1],["src/layout.js",1156.4,619.7,1,-1],["src/look.js",818.2,671,1,-1],["src/model.js",615.8,957.2,1,-1],["src/svg.js",491.4,194.4,1,-1]],"commits":[[1798043766,16,2,18,19,0,1,20,3,21,22,4,5,6,23,7,8,9,10,11,24,25,26,27,12,13,28,29,30,31,32,33,14,15],[1798043861,0,1],[1798045308,2,0,3,4,5,6,7,8,9,10,11,12,13,14,15],[1798045415,17,0,1],[1798046834],[1798101944]],"lines":[],"arcs":[],"links":[[0,1,2]],"groups":[],"names":[],"files":[{"text":"README.md","size":20,"x":903.2,"y":474.3,"at":"start","star":0},{"text":"README.zh-CN.md","size":20,"x":812.9,"y":499.4,"at":"end","star":1},{"text":"test.yml","size":20,"x":419.1,"y":917.5,"at":"start","star":2},{"text":"gitsky.js","size":20,"x":852.7,"y":718,"at":"start","star":3},{"text":"react-night.svg","size":20,"x":739,"y":567.5,"at":"start","star":4},{"text":"redis-day.svg","size":20,"x":434.3,"y":796.9,"at":"start","star":5},{"text":"redis-night.svg","size":20,"x":347.7,"y":337.4,"at":"start","star":6},{"text":"express.html","size":20,"x":1010.5,"y":800.8,"at":"start","star":7},{"text":"fastapi.html","size":20,"x":612.3,"y":337.3,"at":"start","star":8},{"text":"react.html","size":20,"x":582,"y":747.4,"at":"start","star":9},{"text":"redis.html","size":20,"x":787.4,"y":657.7,"at":"start","star":10},{"text":"vue.html","size":20,"x":569.3,"y":874,"at":"start","star":11},{"text":"git.js","size":20,"x":807.9,"y":751,"at":"start","star":12},{"text":"html.js","size":20,"x":967.3,"y":648.1,"at":"start","star":13},{"text":"viewer.js","size":20,"x":405.3,"y":398.4,"at":"start","star":14},{"text":"gitsky.test.js","size":20,"x":992.6,"y":508.3,"at":"start","star":15},{"text":"bug.yml","size":20,"x":756,"y":887.7,"at":"start","star":16},{"text":"gitsky.yml","size":20,"x":417.5,"y":300.8,"at":"middle","star":17},{"text":".gitignore","size":20,"x":715.6,"y":982.3,"at":"start","star":18},{"text":"LICENSE","size":20,"x":682.2,"y":219.2,"at":"start","star":19},{"text":"action.yml","size":20,"x":705,"y":684.3,"at":"end","star":20},{"text":"card.png","size":20,"x":782.3,"y":374.2,"at":"start","star":21},{"text":"index.html","size":20,"x":729.5,"y":293.7,"at":"start","star":22},{"text":"replay.gif","size":20,"x":561.3,"y":599.3,"at":"start","star":23},{"text":"vue-day.svg","size":20,"x":555.7,"y":405.2,"at":"start","star":24},{"text":"package.json","size":20,"x":439.3,"y":468.7,"at":"start","star":25},{"text":"backtest.js","size":20,"x":373,"y":816.4,"at":"end","star":26},{"text":"check.js","size":20,"x":830.9,"y":916.8,"at":"start","star":27},{"text":"index.js","size":20,"x":916.4,"y":509,"at":"end","star":28},{"text":"labels.js","size":20,"x":308.4,"y":584,"at":"start","star":29},{"text":"layout.js","size":20,"x":1147.9,"y":626.3,"at":"end","star":30},{"text":"look.js","size":20,"x":824.1,"y":692.9,"at":"start","star":31},{"text":"model.js","size":20,"x":624.3,"y":963.8,"at":"start","star":32},{"text":"svg.js","size":20,"x":499.9,"y":201,"at":"start","star":33}],"rim":[1,0,0,0,0,0,1,0,0,0,0,0,0.71,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0.71]}, {"night":{"page":"#17457f","disc":"#0c2a55","line":"#9cc3ee","text":"#eef5ff","soft":"#a9c6e8","far":"#ff9d8a","temps":["#a9d4ff","#ffffff","#ffe7a8","#ffb175","#f2846b"]},"day":{"page":"#ffffff","disc":"#e6eef6","line":"#4f76a3","text":"#10294d","soft":"#4b6484","far":"#c8361d","temps":["#0b57d0","#17386b","#4a4a63","#96502f","#c03a20"]}});
+</script></body></html>
